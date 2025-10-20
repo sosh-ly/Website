@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Space Pong</title>
+  <style>
+  :root {
+    --bg: #050510;
+    --accent: #40e0ff;
+    --accent-2: #a36cff;
+    --accent-3: #3cff9a;
+    --text: #e6f7ff;
+    --danger: #ff4d6d;
+  }
+
+  html, body {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 800px at 70% -10%, #0b1630 0%, #060913 50%, var(--bg) 100%);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    overflow: hidden;
+  }
+
+  .root {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: optimizeQuality;
+    background: transparent;
+  }
+
+  .hud {
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+  }
+
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+  }
+
+  .score {
+    pointer-events: none;
+    user-select: none;
+    margin: 0;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-shadow: 0 0 12px rgba(64, 224, 255, 0.75), 0 0 24px rgba(163, 108, 255, 0.5);
+  }
+
+  .score span {
+    font-size: clamp(24px, 4vw, 48px);
+    padding: 2px 10px;
+  }
+
+  .controls {
+    pointer-events: auto;
+    display: flex;
+    gap: 8px;
+  }
+
+  .btn {
+    border: 1px solid rgba(255,255,255,0.18);
+    background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.04));
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-weight: 600;
+    text-shadow: 0 0 8px rgba(64, 224, 255, 0.6);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 8px 28px rgba(64, 224, 255, 0.08);
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  .btn:active { transform: translateY(1px); }
+
+  .legend {
+    pointer-events: none;
+    text-align: center;
+    color: rgba(230, 247, 255, 0.9);
+    text-shadow: 0 0 10px rgba(64, 224, 255, 0.6);
+    padding-bottom: 10px;
+    font-size: clamp(12px, 2.2vw, 16px);
+  }
+
+  .center-overlay {
+    pointer-events: none;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+  }
+
+  .banner {
+    display: none;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: linear-gradient(180deg, rgba(64, 224, 255, 0.16), rgba(163, 108, 255, 0.12));
+    color: var(--text);
+    text-shadow: 0 0 10px rgba(64, 224, 255, 0.65);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 12px 36px rgba(163, 108, 255, 0.18);
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    font-size: clamp(16px, 4.6vw, 26px);
+  }
+
+  .banner.visible { display: inline-block; }
+
+  /* On-screen hint zones for touch (invisible) */
+  .touch-zone {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 50%;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .touch-left { left: 0; }
+  .touch-right { right: 0; }
+  </style>
+</head>
+<body>
+  <div class="root" id="root">
+    <canvas id="game"></canvas>
+    <div class="hud">
+      <div class="topbar">
+        <p class="score"><span id="leftScore">0</span> : <span id="rightScore">0</span></p>
+        <div class="controls">
+          <button class="btn" id="pauseBtn" aria-label="Pause/Resume">Pause</button>
+          <button class="btn" id="resetBtn" aria-label="Reset">Reset</button>
+          <button class="btn" id="muteBtn" aria-label="Mute/Unmute">Mute</button>
+        </div>
+      </div>
+      <div></div>
+      <div class="legend">Left: W/S or drag left • Right: ↑/↓ or drag right • Space/P pauses, R resets, M mutes</div>
+    </div>
+    <div class="center-overlay"><div id="banner" class="banner">Press Space or Tap to Start</div></div>
+    <div class="touch-zone touch-left" id="touchLeft"></div>
+    <div class="touch-zone touch-right" id="touchRight"></div>
+  </div>
+
+  <script>
+  "use strict";
+
+  (function init() {
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d", { alpha: true, desynchronized: true });
+
+    const leftScoreEl = document.getElementById("leftScore");
+    const rightScoreEl = document.getElementById("rightScore");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const muteBtn = document.getElementById("muteBtn");
+    const bannerEl = document.getElementById("banner");
+    const touchLeft = document.getElementById("touchLeft");
+    const touchRight = document.getElementById("touchRight");
+
+    // Visual config
+    const neonBlue = "#40e0ff";
+    const neonPurple = "#a36cff";
+    const neonGreen = "#3cff9a";
+    const white = "#e6f7ff";
+
+    // HiDPI scaling
+    let devicePixelRatioCached = 1;
+    let viewWidth = 0;
+    let viewHeight = 0;
+
+    function resizeCanvas() {
+      const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+      devicePixelRatioCached = dpr;
+      const { clientWidth, clientHeight } = canvas;
+      viewWidth = Math.max(320, clientWidth);
+      viewHeight = Math.max(240, clientHeight);
+      canvas.width = Math.floor(viewWidth * dpr);
+      canvas.height = Math.floor(viewHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas);
+
+    // Audio
+    const SoundManager = (() => {
+      let audioCtx = null;
+      let isMuted = false;
+      function ensureCtx() {
+        if (!audioCtx) {
+          const Ctor = window.AudioContext || window.webkitAudioContext;
+          if (!Ctor) return null;
+          audioCtx = new Ctor();
+        }
+        return audioCtx;
+      }
+      function playBeep(frequency, durationMs, type = "sine", gain = 0.02) {
+        if (isMuted) return;
+        const ctxLocal = ensureCtx();
+        if (!ctxLocal || ctxLocal.state === "suspended") return;
+        const oscillator = ctxLocal.createOscillator();
+        const gainNode = ctxLocal.createGain();
+        oscillator.type = type;
+        oscillator.frequency.value = frequency;
+        gainNode.gain.value = gain;
+        oscillator.connect(gainNode).connect(ctxLocal.destination);
+        oscillator.start();
+        oscillator.stop(ctxLocal.currentTime + durationMs / 1000);
+      }
+      function resume() { if (audioCtx && audioCtx.state === "suspended") audioCtx.resume(); }
+      return {
+        enable() { ensureCtx(); resume(); isMuted = false; },
+        toggleMute() { isMuted = !isMuted; if (!isMuted) resume(); return isMuted; },
+        paddle() { playBeep(520, 60, "square", 0.02); },
+        wall() { playBeep(360, 70, "triangle", 0.018); },
+        score() { playBeep(220, 160, "sawtooth", 0.03); }
+      };
+    })();
+
+    // Game state
+    const state = {
+      isPaused: true,
+      isStarted: false,
+      isGameOver: false,
+      leftScore: 0,
+      rightScore: 0,
+      winningScore: 7
+    };
+
+    // Dimensions relative to view
+    function paddleWidth() { return Math.max(8, viewWidth * 0.0125); }
+    function paddleHeight() { return Math.max(60, viewHeight * 0.18); }
+    function paddleOffset() { return Math.max(10, viewWidth * 0.02); }
+    function ballSize() { return Math.max(8, Math.min(viewWidth, viewHeight) * 0.016); }
+
+    const leftPaddle = { x: 0, y: 0, width: 0, height: 0, speed: 720 };
+    const rightPaddle = { x: 0, y: 0, width: 0, height: 0, speed: 720, aiEnabled: true };
+    const ball = { x: 0, y: 0, vx: 0, vy: 0, speed: 480, size: 0 };
+
+    function layoutObjects() {
+      leftPaddle.width = paddleWidth();
+      leftPaddle.height = paddleHeight();
+      leftPaddle.x = paddleOffset();
+      leftPaddle.y = (viewHeight - leftPaddle.height) / 2;
+
+      rightPaddle.width = paddleWidth();
+      rightPaddle.height = paddleHeight();
+      rightPaddle.x = viewWidth - rightPaddle.width - paddleOffset();
+      rightPaddle.y = (viewHeight - rightPaddle.height) / 2;
+
+      ball.size = ballSize();
+      resetBall(true);
+    }
+    layoutObjects();
+
+    function resetScoresAndState() {
+      state.leftScore = 0;
+      state.rightScore = 0;
+      state.isGameOver = false;
+      updateScoreUI();
+      resetBall(true);
+    }
+
+    function resetBall(initial = false) {
+      ball.x = viewWidth / 2;
+      ball.y = viewHeight / 2;
+      const dir = Math.random() > 0.5 ? 1 : -1;
+      const angle = (Math.random() * 0.6 - 0.3); // ~[-0.3, 0.3] radians offset
+      const baseSpeed = Math.max(360, Math.min(viewWidth, viewHeight) * 0.6);
+      ball.speed = baseSpeed * (initial ? 0.75 : 1);
+      ball.vx = Math.cos(angle) * ball.speed * dir;
+      ball.vy = Math.sin(angle) * ball.speed;
+    }
+
+    function updateScoreUI() {
+      leftScoreEl.textContent = String(state.leftScore);
+      rightScoreEl.textContent = String(state.rightScore);
+    }
+
+    // Input
+    const keysDown = new Set();
+    let leftPointerY = null;
+    let rightPointerY = null;
+
+    function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+
+    function onKey(e, isDown) {
+      if (isDown) keysDown.add(e.code); else keysDown.delete(e.code);
+      if (isDown && !state.isStarted) startGame();
+      if (isDown && (e.code === "Space" || e.code === "KeyP")) togglePause();
+      if (isDown && e.code === "KeyR") resetGame();
+      if (isDown && e.code === "KeyM") toggleMute();
+    }
+    window.addEventListener("keydown", (e) => onKey(e, true));
+    window.addEventListener("keyup", (e) => onKey(e, false));
+
+    // Touch / pointer controls
+    function pointerHandlerFactory(side) {
+      return function handler(evt) {
+        evt.preventDefault();
+        if (!state.isStarted) startGame();
+        const rect = canvas.getBoundingClientRect();
+        const y = (evt.clientY ?? (evt.touches && evt.touches[0]?.clientY) ?? 0) - rect.top;
+        if (side === "left") leftPointerY = y; else rightPointerY = y;
+      };
+    }
+    function pointerEndFactory(side) {
+      return function handler(evt) {
+        evt.preventDefault();
+        if (side === "left") leftPointerY = null; else rightPointerY = null;
+      };
+    }
+    ["pointerdown","pointermove"].forEach(t => {
+      touchLeft.addEventListener(t, pointerHandlerFactory("left"), { passive: false });
+      touchRight.addEventListener(t, pointerHandlerFactory("right"), { passive: false });
+    });
+    ["pointerup","pointercancel","pointerleave"].forEach(t => {
+      touchLeft.addEventListener(t, pointerEndFactory("left"), { passive: false });
+      touchRight.addEventListener(t, pointerEndFactory("right"), { passive: false });
+    });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      // Tap anywhere to start
+      startGame();
+    }, { passive: true });
+
+    // Buttons
+    pauseBtn.addEventListener("click", () => togglePause());
+    resetBtn.addEventListener("click", () => resetGame());
+    muteBtn.addEventListener("click", () => toggleMute());
+
+    function startGame() {
+      if (!state.isStarted) {
+        state.isStarted = true;
+        state.isPaused = false;
+        bannerEl.classList.remove("visible");
+        SoundManager.enable();
+      }
+    }
+
+    function togglePause() {
+      if (!state.isStarted) { startGame(); return; }
+      state.isPaused = !state.isPaused;
+      pauseBtn.textContent = state.isPaused ? "Resume" : "Pause";
+      if (state.isPaused) {
+        bannerEl.textContent = "Paused";
+        bannerEl.classList.add("visible");
+      } else {
+        bannerEl.classList.remove("visible");
+      }
+    }
+
+    function resetGame() {
+      state.isStarted = false;
+      state.isPaused = true;
+      state.isGameOver = false;
+      resetScoresAndState();
+      bannerEl.textContent = "Press Space or Tap to Start";
+      bannerEl.classList.add("visible");
+      pauseBtn.textContent = "Pause";
+    }
+
+    function toggleMute() {
+      const muted = SoundManager.toggleMute();
+      muteBtn.textContent = muted ? "Unmute" : "Mute";
+    }
+
+    // Starfield
+    const stars = [];
+    const starLayers = [
+      { count: 60, speed: 12, size: 1, color: "rgba(255,255,255,0.7)" },
+      { count: 60, speed: 24, size: 1.5, color: "rgba(64,224,255,0.85)" },
+      { count: 50, speed: 48, size: 2, color: "rgba(163,108,255,0.9)" }
+    ];
+    function initStars() {
+      stars.length = 0;
+      starLayers.forEach(layer => {
+        for (let i = 0; i < layer.count; i++) {
+          stars.push({
+            x: Math.random() * viewWidth,
+            y: Math.random() * viewHeight,
+            speed: layer.speed,
+            size: layer.size,
+            color: layer.color
+          });
+        }
+      });
+    }
+    initStars();
+
+    function updateStars(dt) {
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        s.x -= s.speed * dt;
+        if (s.x < -6) {
+          s.x = viewWidth + Math.random() * 40;
+          s.y = Math.random() * viewHeight;
+        }
+      }
+    }
+
+    function drawStars() {
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        ctx.fillStyle = s.color;
+        ctx.fillRect(s.x, s.y, s.size, s.size);
+      }
+    }
+
+    // Game update/draw
+    function movePaddleTowards(paddle, targetY, dt) {
+      const center = paddle.y + paddle.height / 2;
+      const delta = targetY - center;
+      const maxMove = paddle.speed * dt;
+      if (Math.abs(delta) <= maxMove) {
+        paddle.y += delta;
+      } else {
+        paddle.y += Math.sign(delta) * maxMove;
+      }
+      paddle.y = clamp(paddle.y, 0, viewHeight - paddle.height);
+    }
+
+    function updateAI(dt) {
+      // Simple predictive AI: move toward where ball will be in ~x frames
+      const anticipation = clamp(Math.abs(ball.vx) / 450, 0.8, 1.6);
+      const predictedY = ball.y + ball.vy * anticipation;
+      movePaddleTowards(rightPaddle, predictedY, dt);
+    }
+
+    function update(dt) {
+      if (!state.isStarted || state.isPaused || state.isGameOver) return;
+
+      // Input-driven movement
+      const leftUp = keysDown.has("KeyW");
+      const leftDown = keysDown.has("KeyS");
+      const rightUp = keysDown.has("ArrowUp");
+      const rightDown = keysDown.has("ArrowDown");
+
+      if (leftUp) leftPaddle.y -= leftPaddle.speed * dt;
+      if (leftDown) leftPaddle.y += leftPaddle.speed * dt;
+      leftPaddle.y = clamp(leftPaddle.y, 0, viewHeight - leftPaddle.height);
+
+      if (!rightPaddle.aiEnabled) {
+        if (rightUp) rightPaddle.y -= rightPaddle.speed * dt;
+        if (rightDown) rightPaddle.y += rightPaddle.speed * dt;
+        rightPaddle.y = clamp(rightPaddle.y, 0, viewHeight - rightPaddle.height);
+      } else {
+        updateAI(dt);
+      }
+
+      if (leftPointerY !== null) movePaddleTowards(leftPaddle, leftPointerY, dt);
+      if (rightPointerY !== null) movePaddleTowards(rightPaddle, rightPointerY, dt);
+
+      // Ball movement
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+
+      // Top/bottom collision
+      if (ball.y <= 0) {
+        ball.y = 0;
+        ball.vy = Math.abs(ball.vy);
+        SoundManager.wall();
+      } else if (ball.y + ball.size >= viewHeight) {
+        ball.y = viewHeight - ball.size;
+        ball.vy = -Math.abs(ball.vy);
+        SoundManager.wall();
+      }
+
+      const ballCenterY = ball.y + ball.size / 2;
+
+      // Left paddle collision
+      if (ball.x <= leftPaddle.x + leftPaddle.width && ball.x + ball.size >= leftPaddle.x && ballCenterY >= leftPaddle.y && ballCenterY <= leftPaddle.y + leftPaddle.height) {
+        const relative = (ballCenterY - (leftPaddle.y + leftPaddle.height / 2)) / (leftPaddle.height / 2);
+        const angle = relative * 0.9; // ~ -0.9..0.9 rad
+        const speedIncrease = 1.045;
+        ball.speed *= speedIncrease;
+        const speed = ball.speed;
+        ball.vx = Math.cos(angle) * speed;
+        ball.vy = Math.sin(angle) * speed;
+        ball.x = leftPaddle.x + leftPaddle.width + 0.1;
+        SoundManager.paddle();
+      }
+
+      // Right paddle collision
+      if (ball.x + ball.size >= rightPaddle.x && ball.x <= rightPaddle.x + rightPaddle.width && ballCenterY >= rightPaddle.y && ballCenterY <= rightPaddle.y + rightPaddle.height) {
+        const relative = (ballCenterY - (rightPaddle.y + rightPaddle.height / 2)) / (rightPaddle.height / 2);
+        const angle = relative * 0.9;
+        const speedIncrease = 1.045;
+        ball.speed *= speedIncrease;
+        const speed = ball.speed;
+        ball.vx = -Math.cos(angle) * speed;
+        ball.vy = Math.sin(angle) * speed;
+        ball.x = rightPaddle.x - ball.size - 0.1;
+        SoundManager.paddle();
+      }
+
+      // Scoring
+      if (ball.x + ball.size < 0) {
+        state.rightScore++;
+        updateScoreUI();
+        SoundManager.score();
+        checkGameOver();
+        resetBall();
+      } else if (ball.x > viewWidth) {
+        state.leftScore++;
+        updateScoreUI();
+        SoundManager.score();
+        checkGameOver();
+        resetBall();
+      }
+    }
+
+    function checkGameOver() {
+      if (state.leftScore >= state.winningScore || state.rightScore >= state.winningScore) {
+        state.isGameOver = true;
+        state.isPaused = true;
+        const winner = state.leftScore > state.rightScore ? "Left" : "Right";
+        bannerEl.textContent = winner + " Player Wins! Press R to restart";
+        bannerEl.classList.add("visible");
+      }
+    }
+
+    function clear() {
+      ctx.clearRect(0, 0, viewWidth, viewHeight);
+    }
+
+    function drawCenterLine() {
+      const dash = Math.max(8, viewHeight * 0.02);
+      const gap = dash * 0.7;
+      const x = viewWidth / 2 - 1;
+      ctx.save();
+      ctx.fillStyle = "rgba(230,247,255,0.35)";
+      for (let y = 0; y < viewHeight; y += dash + gap) {
+        ctx.fillRect(x, y, 2, dash);
+      }
+      ctx.restore();
+    }
+
+    function drawPaddle(p) {
+      ctx.save();
+      ctx.fillStyle = white;
+      ctx.shadowColor = neonBlue;
+      ctx.shadowBlur = 20;
+      ctx.fillRect(p.x, p.y, p.width, p.height);
+      ctx.restore();
+    }
+
+    function drawBall() {
+      ctx.save();
+      const grd = ctx.createLinearGradient(ball.x, ball.y, ball.x + ball.size, ball.y + ball.size);
+      grd.addColorStop(0, neonGreen);
+      grd.addColorStop(1, neonPurple);
+      ctx.fillStyle = grd;
+      ctx.shadowColor = neonPurple;
+      ctx.shadowBlur = 22;
+      ctx.fillRect(ball.x, ball.y, ball.size, ball.size);
+      ctx.restore();
+    }
+
+    function render() {
+      clear();
+      drawStars();
+      drawCenterLine();
+      drawPaddle(leftPaddle);
+      drawPaddle(rightPaddle);
+      drawBall();
+    }
+
+    // Main loop
+    let lastTime = performance.now();
+    function frame(now) {
+      const dt = Math.min(0.033, (now - lastTime) / 1000);
+      lastTime = now;
+      updateStars(dt * 60 / 60);
+      update(dt);
+      render();
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    // React to resize for stars and layout
+    window.addEventListener("resize", () => {
+      layoutObjects();
+      initStars();
+    });
+
+    // Start banner visible initially
+    bannerEl.classList.add("visible");
+  })();
+  </script>
+</body>
+</html>
+
+
